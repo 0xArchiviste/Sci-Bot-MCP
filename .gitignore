@@ -1,0 +1,18 @@
+payloads/
+.env
+*.har
+
+# Go
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+
+# IDE/editor
+.DS_Store
