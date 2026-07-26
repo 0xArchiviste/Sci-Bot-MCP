@@ -4,9 +4,18 @@
 
 It supports:
 
-- MCP over `stdio` (Cursor, Claude Desktop, VS Code MCP clients)
+- MCP over `stdio` (Claude Code, Claude Desktop, Cursor, VS Code MCP clients)
 - MCP over streamable HTTP transport
 - Custom gRPC transport compatible with the gRPC-MCP protocol shape
+
+Quick client setup:
+
+| Client | How |
+|---|---|
+| Claude Code | Committed [`.mcp.json`](.mcp.json) — approve on first session |
+| Claude Desktop | Add stdio server to `claude_desktop_config.json` (see below) |
+| Cursor | `.cursor/mcp.json` stdio entry (see below) |
+| NotebookLM | Import [`docs/notebooklm.md`](docs/notebooklm.md) as a source (NotebookLM has no MCP) |
 
 ## Features
 
@@ -38,11 +47,19 @@ From captured traffic:
   - `content`, `content_hold`
   - `error`, `done` (completion)
 
-## Build
+## Build / Install
 
 ```bash
-go build ./cmd/sci-bot-mcp
+# local binary
+make build
+# or: go build -o bin/sci-bot-mcp ./cmd/sci-bot-mcp
+
+# install onto GOPATH/GOBIN (usually ~/go/bin)
+make install
+# or: go install ./cmd/sci-bot-mcp
 ```
+
+Copy [`.env.example`](.env.example) to a local `.env` (gitignored) or export the vars in your shell.
 
 ## Configuration
 
@@ -129,6 +146,70 @@ Set credentials and runtime config using env vars:
 - `scibot_delete_question` / `scibot_delete_conversation`
   - Delete saved questions/conversations.
 
+## Claude Code
+
+This repo ships a project-scoped [`.mcp.json`](.mcp.json). Claude Code discovers it at session start and prompts for approval.
+
+1. Export credentials in the environment Claude Code inherits:
+   - `SCIBOT_USERNAME`
+   - `SCIBOT_PASSWORD`
+2. Open the repo in Claude Code and approve `sci-bot`.
+3. Check `/mcp` for a healthy connection.
+
+Manual register (equivalent):
+
+```bash
+claude mcp add --scope project --transport stdio sci-bot -- \
+  go run ./cmd/sci-bot-mcp serve --stdio
+```
+
+Notes:
+
+- `.mcp.json` expands `${SCIBOT_USERNAME}` / `${SCIBOT_PASSWORD}` — do not commit secrets.
+- Ask tools can wait on the site queue; the project MCP `timeout` is **15 minutes**.
+- See [`CLAUDE.md`](CLAUDE.md) for tool preferences inside Claude Code.
+
+Faster startup after first build (optional Desktop / local scope):
+
+```bash
+./scripts/run-mcp.sh serve --stdio
+```
+
+## Claude Desktop
+
+Edit the Desktop config and fully restart the app:
+
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Linux: `~/.config/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+
+```json
+{
+  "mcpServers": {
+    "sci-bot": {
+      "command": "/absolute/path/to/sci-bot-mcp",
+      "args": ["serve", "--stdio"],
+      "env": {
+        "SCIBOT_USERNAME": "your_user",
+        "SCIBOT_PASSWORD": "your_password"
+      }
+    }
+  }
+}
+```
+
+Prefer an absolute path to the installed binary (`go install ./cmd/sci-bot-mcp`) because GUI apps often lack your shell `PATH`.
+
+## NotebookLM
+
+Google NotebookLM does **not** connect to MCP servers. To use this repo as a knowledge source:
+
+1. Create a notebook in NotebookLM.
+2. Add [`docs/notebooklm.md`](docs/notebooklm.md) (upload the file, or paste the GitHub raw URL).
+3. Optionally also add this README.
+
+That lets NotebookLM answer setup/tool/protocol questions. Live sci-bot research still needs Claude Code, Claude Desktop, Cursor, or another MCP client.
+
 ## Cursor MCP Config (stdio)
 
 Use `.cursor/mcp.json`:
@@ -143,6 +224,27 @@ Use `.cursor/mcp.json`:
         "SCIBOT_USERNAME": "your_user",
         "SCIBOT_PASSWORD": "your_password"
       }
+    }
+  }
+}
+```
+
+## HTTP MCP (optional)
+
+Run a local streamable HTTP daemon, then point HTTP-capable MCP clients at it:
+
+```bash
+./bin/sci-bot-mcp serve --stdio=false --http 127.0.0.1:8765 --no-grpc
+```
+
+Claude Code example:
+
+```json
+{
+  "mcpServers": {
+    "sci-bot-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765"
     }
   }
 }

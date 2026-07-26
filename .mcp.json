@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "sci-bot": {
+      "type": "stdio",
+      "command": "go",
+      "args": [
+        "run",
+        "${CLAUDE_PROJECT_DIR:-.}/cmd/sci-bot-mcp",
+        "serve",
+        "--stdio"
+      ],
+      "env": {
+        "SCIBOT_USERNAME": "${SCIBOT_USERNAME}",
+        "SCIBOT_PASSWORD": "${SCIBOT_PASSWORD}",
+        "SCIBOT_BASE_URL": "${SCIBOT_BASE_URL:-https://sci-bot.ru}",
+        "SCIBOT_ASK_TIMEOUT": "${SCIBOT_ASK_TIMEOUT:-300}"
+      },
+      "timeout": 900000
+    }
+  }
+}
