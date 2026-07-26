@@ -204,14 +204,29 @@ func cmdDoctor() error {
 	if err != nil {
 		return err
 	}
+	balance, err := client.Balance(ctx)
+	if err != nil {
+		return err
+	}
+	settings, err := client.UserSettings(ctx, "en")
+	if err != nil {
+		return err
+	}
+	conversations, err := client.Conversations(ctx)
+	if err != nil {
+		return err
+	}
 	out := map[string]any{
 		"login":     loginResp,
 		"endpoints": endpoints,
 		"queue":     queue,
+		"balance":   balance,
+		"settings":  settings.Settings,
 		"active": map[string]any{
 			"generating": len(active.Generating),
 			"answered":   len(active.Answered),
 		},
+		"conversations": len(conversations.Conversations),
 	}
 	return printJSON(out)
 }

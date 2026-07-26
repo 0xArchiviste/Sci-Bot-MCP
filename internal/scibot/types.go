@@ -12,7 +12,15 @@ type SimpleOKResponse struct {
 }
 
 type QueueCountResponse struct {
-	Count int `json:"count"`
+	Queue int `json:"queue"`
+	Busy  int `json:"busy"`
+	Slots int `json:"slots"`
+	// Count is retained for older callers; mirrors Queue.
+	Count int `json:"count,omitempty"`
+}
+
+type BalanceResponse struct {
+	Tokens int64 `json:"tokens"`
 }
 
 type UserSettingsResponse struct {
@@ -24,9 +32,96 @@ type UserSettingsResponse struct {
 }
 
 type UserSettings struct {
-	MinReferences int    `json:"minReferences,omitempty"`
-	CiteFormat    string `json:"citeFormat,omitempty"`
-	AnswerLang    string `json:"answerLanguage,omitempty"`
+	MinReferences   int    `json:"minReferences,omitempty"`
+	CiteFormat      string `json:"citeFormat,omitempty"`
+	AnswerLang      string `json:"answerLanguage,omitempty"`
+	LetterAnimation bool   `json:"letterAnimation,omitempty"`
+	ShowReasoning   bool   `json:"showReasoning,omitempty"`
+	AutoScroll      bool   `json:"autoScroll,omitempty"`
+	MaxSpeed        bool   `json:"maxSpeed,omitempty"`
+	PublicByDefault bool   `json:"publicByDefault,omitempty"`
+}
+
+type ConversationsResponse struct {
+	Conversations []ConversationSummary `json:"conversations"`
+}
+
+type ConversationSummary struct {
+	ID          string         `json:"_id"`
+	UserID      string         `json:"userId,omitempty"`
+	Handle      string         `json:"handle"`
+	Title       string         `json:"title"`
+	TotalTokens int            `json:"totalTokens,omitempty"`
+	TurnCount   int            `json:"turnCount,omitempty"`
+	Status      string         `json:"status,omitempty"`
+	Private     bool           `json:"private,omitempty"`
+	CreatedAt   string         `json:"createdAt,omitempty"`
+	UpdatedAt   string         `json:"updatedAt,omitempty"`
+	Articles    map[string]any `json:"articles,omitempty"`
+}
+
+type ConversationDetailResponse struct {
+	OK           bool               `json:"ok"`
+	Conversation ConversationDetail `json:"conversation"`
+}
+
+type ConversationDetail struct {
+	ID        string                `json:"_id"`
+	UserID    string                `json:"userId,omitempty"`
+	Handle    string                `json:"handle"`
+	Title     string                `json:"title"`
+	Messages  []ConversationMessage `json:"messages"`
+	Status    string                `json:"status,omitempty"`
+	Private   bool                  `json:"private,omitempty"`
+	CreatedAt string                `json:"createdAt,omitempty"`
+	UpdatedAt string                `json:"updatedAt,omitempty"`
+}
+
+type ConversationMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type TokenHistoryResponse struct {
+	History []TokenHistoryEntry `json:"history"`
+}
+
+type TokenHistoryEntry struct {
+	Type     string `json:"type"`
+	Amount   int64  `json:"amount"`
+	Balance  int64  `json:"balance"`
+	Question string `json:"question,omitempty"`
+	Handle   string `json:"handle,omitempty"`
+	Date     string `json:"date,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+type QuestionStatusResponse struct {
+	OK       bool   `json:"ok"`
+	Status   string `json:"status,omitempty"`
+	Question string `json:"question,omitempty"`
+	Handle   string `json:"handle,omitempty"`
+}
+
+type PublicQuestionsResponse struct {
+	OK        bool             `json:"ok"`
+	Answering []map[string]any `json:"answering,omitempty"`
+	Waiting   []map[string]any `json:"waiting,omitempty"`
+	Recent    []map[string]any `json:"recent,omitempty"`
+	Raw       map[string]any   `json:"-"`
+}
+
+type HandleActionRequest struct {
+	ID     string `json:"id,omitempty"`
+	Handle string `json:"handle,omitempty"`
+}
+
+type ShareFinalizationResponse struct {
+	OK              bool   `json:"ok"`
+	PopSci          bool   `json:"popSci,omitempty"`
+	NeedsRefsSynth  bool   `json:"needsRefsSynth,omitempty"`
+	WasDeduplicated bool   `json:"wasDeduplicated,omitempty"`
+	Status          string `json:"status,omitempty"`
 }
 
 type MyActiveResponse struct {

@@ -16,6 +16,39 @@ type WSChatMessage struct {
 	Message        string `json:"message"`
 	Lang           string `json:"lang,omitempty"`
 	PopularScience bool   `json:"popularScience"`
+	QueueToken     string `json:"queueToken,omitempty"`
+	EnqueuedAt     any    `json:"enqueuedAt,omitempty"`
+	ResumeHandle   string `json:"resumeHandle,omitempty"`
+	Retry          bool   `json:"retry,omitempty"`
+}
+
+type WSQueueJoinMessage struct {
+	Type           string `json:"type"`
+	Question       string `json:"question"`
+	Lang           string `json:"lang,omitempty"`
+	PopularScience bool   `json:"popularScience"`
+}
+
+type WSQueueReadyFrame struct {
+	Type       string `json:"type"`
+	Question   string `json:"question,omitempty"`
+	QueueToken string `json:"queueToken"`
+	EnqueuedAt any    `json:"enqueuedAt,omitempty"`
+}
+
+type WSQueuePositionFrame struct {
+	Type        string `json:"type"`
+	Position    int    `json:"position,omitempty"`
+	WaitSeconds int    `json:"waitSeconds,omitempty"`
+	Secret      string `json:"secret,omitempty"`
+}
+
+type WSErrorFrame struct {
+	Type        string `json:"type"`
+	Message     string `json:"message,omitempty"`
+	Error       string `json:"error,omitempty"`
+	ErrorReason string `json:"errorReason,omitempty"`
+	Status      string `json:"status,omitempty"`
 }
 
 type WSSessionFrame struct {
@@ -65,15 +98,18 @@ type WSUnknownFrame struct {
 }
 
 type WSEvent struct {
-	Raw       json.RawMessage
-	FrameType string
-	Session   *WSSessionFrame
-	Handle    *WSQuestionHandleFrame
-	ConvStart *WSConversationStartedFrame
-	Thinking  *WSTextFrame
-	Content   *WSTextFrame
-	ToolStart *WSToolFrame
-	ToolEnd   *WSToolFrame
-	Done      *WSDoneFrame
-	Unknown   *WSUnknownFrame
+	Raw        json.RawMessage
+	FrameType  string
+	Session    *WSSessionFrame
+	Handle     *WSQuestionHandleFrame
+	ConvStart  *WSConversationStartedFrame
+	Thinking   *WSTextFrame
+	Content    *WSTextFrame
+	ToolStart  *WSToolFrame
+	ToolEnd    *WSToolFrame
+	Done       *WSDoneFrame
+	QueueReady *WSQueueReadyFrame
+	QueuePos   *WSQueuePositionFrame
+	Error      *WSErrorFrame
+	Unknown    *WSUnknownFrame
 }

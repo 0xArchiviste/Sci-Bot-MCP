@@ -94,6 +94,132 @@ func (c *Client) QueueCount(ctx context.Context) (*QueueCountResponse, error) {
 	if err := c.doJSON(ctx, http.MethodGet, "/api/queue/count", nil, &out); err != nil {
 		return nil, err
 	}
+	if out.Count == 0 && out.Queue != 0 {
+		out.Count = out.Queue
+	}
+	return &out, nil
+}
+
+func (c *Client) Balance(ctx context.Context) (*BalanceResponse, error) {
+	var out BalanceResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/api/balance", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) Conversations(ctx context.Context) (*ConversationsResponse, error) {
+	var out ConversationsResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/api/conversations", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) Conversation(ctx context.Context, id string) (*ConversationDetailResponse, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("conversation id is required")
+	}
+	var out ConversationDetailResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/api/conversation/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	if !out.OK {
+		return nil, fmt.Errorf("conversation %q not found", id)
+	}
+	return &out, nil
+}
+
+func (c *Client) TokenHistory(ctx context.Context) (*TokenHistoryResponse, error) {
+	var out TokenHistoryResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/api/token-history", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) QuestionStatus(ctx context.Context, handle string) (*QuestionStatusResponse, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("handle is required")
+	}
+	path := fmt.Sprintf("/api/question-status?handle=%s", url.QueryEscape(handle))
+	var out QuestionStatusResponse
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	if !out.OK {
+		return nil, fmt.Errorf("question status unavailable for handle %q", handle)
+	}
+	return &out, nil
+}
+
+func (c *Client) PublicQuestions(ctx context.Context) (*PublicQuestionsResponse, error) {
+	var out PublicQuestionsResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/api/public-questions", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) CancelQuestion(ctx context.Context, id, handle string) (*SimpleOKResponse, error) {
+	var out SimpleOKResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/cancel-question", HandleActionRequest{ID: id, Handle: handle}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) MakePublic(ctx context.Context, id, handle string) (*SimpleOKResponse, error) {
+	var out SimpleOKResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/make-public", HandleActionRequest{ID: id, Handle: handle}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) MakePrivate(ctx context.Context, id, handle string) (*SimpleOKResponse, error) {
+	var out SimpleOKResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/make-private", HandleActionRequest{ID: id, Handle: handle}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteQuestion(ctx context.Context, id string) (*SimpleOKResponse, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	var out SimpleOKResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/delete-question", map[string]string{"id": id}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteConversation(ctx context.Context, id string) (*SimpleOKResponse, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	var out SimpleOKResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/delete-conversation", map[string]string{"id": id}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) ShareConversation(ctx context.Context, id string) (*SimpleOKResponse, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	var out SimpleOKResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/api/share-conversation", map[string]string{"id": id}, &out); err != nil {
+		return nil, err
+	}
 	return &out, nil
 }
 
@@ -148,14 +274,15 @@ func (c *Client) UpdateUserSettings(ctx context.Context, patch map[string]any) (
 	return &out, nil
 }
 
-func (c *Client) FinalizeShare(ctx context.Context, handle string) (*SimpleOKResponse, error) {
+func (c *Client) FinalizeShare(ctx context.Context, handle string) (*ShareFinalizationResponse, error) {
 	handle = strings.TrimSpace(handle)
 	if handle == "" {
 		return nil, fmt.Errorf("handle is required")
 	}
 	path := fmt.Sprintf("/api/share/%s/finalization", url.PathEscape(handle))
-	var out SimpleOKResponse
-	if err := c.doJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
+	var out ShareFinalizationResponse
+	// Site uses GET for finalization status/completion probe.
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

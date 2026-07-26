@@ -54,6 +54,10 @@ type Conversation struct {
 }
 
 func DialConversation(ctx context.Context, client *Client) (*Conversation, error) {
+	return dialConversation(ctx, client, "")
+}
+
+func dialConversation(ctx context.Context, client *Client, rawQuery string) (*Conversation, error) {
 	baseURL, err := url.Parse(client.BaseURL())
 	if err != nil {
 		return nil, fmt.Errorf("parse base url: %w", err)
@@ -64,9 +68,10 @@ func DialConversation(ctx context.Context, client *Client) (*Conversation, error
 		wsScheme = "ws"
 	}
 	wsURL := &url.URL{
-		Scheme: wsScheme,
-		Host:   baseURL.Host,
-		Path:   "/",
+		Scheme:   wsScheme,
+		Host:     baseURL.Host,
+		Path:     "/",
+		RawQuery: rawQuery,
 	}
 
 	header := http.Header{}
@@ -76,6 +81,12 @@ func DialConversation(ctx context.Context, client *Client) (*Conversation, error
 
 	if client.HTTPClient().Jar != nil {
 		cookies := client.HTTPClient().Jar.Cookies(wsURL)
+		if len(cookies) == 0 {
+			// Fall back to base URL cookie scope.
+			if u, err := url.Parse(client.BaseURL() + "/"); err == nil {
+				cookies = client.HTTPClient().Jar.Cookies(u)
+			}
+		}
 		if len(cookies) > 0 {
 			parts := make([]string, 0, len(cookies))
 			for _, c := range cookies {
@@ -147,6 +158,10 @@ func (c *Conversation) Ask(ctx context.Context, params AskParams) (*TurnResult, 
 		return nil, err
 	}
 
+	return c.awaitTurn(ctx, params)
+}
+
+func (c *Conversation) awaitTurn(ctx context.Context, params AskParams) (*TurnResult, error) {
 	result := &TurnResult{
 		Tools: make([]ToolEvent, 0, 8),
 	}
@@ -180,7 +195,7 @@ func (c *Conversation) Ask(ctx context.Context, params AskParams) (*TurnResult, 
 						result.Handle = ev.ConvStart.Handle
 					}
 				}
-			case "thinking":
+			case "thinking", "thinking_start":
 				if ev.Thinking != nil {
 					thinkingBuilder.WriteString(ev.Thinking.Text)
 				}
@@ -206,6 +221,29 @@ func (c *Conversation) Ask(ctx context.Context, params AskParams) (*TurnResult, 
 						DOI:   ev.ToolEnd.DOI,
 					})
 				}
+			case "queue_redirect":
+				if params.FollowUp {
+					return nil, fmt.Errorf("received queue_redirect on follow-up turn")
+				}
+				queued, err := c.handleQueueRedirect(ctx, params)
+				if err != nil {
+					return nil, err
+				}
+				return queued, nil
+			case "error":
+				msg := "sci-bot returned error"
+				if ev.Error != nil {
+					if ev.Error.Message != "" {
+						msg = ev.Error.Message
+					} else if ev.Error.Error != "" {
+						msg = ev.Error.Error
+					} else if ev.Error.ErrorReason != "" {
+						msg = ev.Error.ErrorReason
+					} else if ev.Error.Status != "" {
+						msg = ev.Error.Status
+					}
+				}
+				return nil, fmt.Errorf("%s", msg)
 			case "done":
 				if ev.Done == nil {
 					continue
@@ -223,6 +261,94 @@ func (c *Conversation) Ask(ctx context.Context, params AskParams) (*TurnResult, 
 			}
 		}
 	}
+}
+
+func (c *Conversation) handleQueueRedirect(ctx context.Context, params AskParams) (*TurnResult, error) {
+	// Close the current question worker socket; the site reconnects via /?queue=1.
+	_ = c.Close()
+
+	queueConv, err := dialConversation(ctx, c.client, "queue=1")
+	if err != nil {
+		return nil, fmt.Errorf("dial queue websocket: %w", err)
+	}
+	defer queueConv.Close()
+
+	if err := queueConv.sendJSON(ctx, WSQueueJoinMessage{
+		Type:           "queue_join",
+		Question:       params.Message,
+		Lang:           params.Lang,
+		PopularScience: params.PopularScience,
+	}); err != nil {
+		return nil, fmt.Errorf("queue_join: %w", err)
+	}
+
+	var ready *WSQueueReadyFrame
+	for ready == nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-queueConv.done:
+			return nil, fmt.Errorf("queue socket closed before ready")
+		case err := <-queueConv.errs:
+			return nil, fmt.Errorf("queue socket: %w", err)
+		case ev := <-queueConv.events:
+			switch ev.FrameType {
+			case "queue_ready":
+				ready = ev.QueueReady
+			case "queue_expired":
+				return nil, fmt.Errorf("queue position expired")
+			case "queue_cancelled":
+				return nil, fmt.Errorf("queue wait cancelled")
+			case "queue_verify":
+				return nil, fmt.Errorf("queue requires browser verification/PoW which this client cannot complete")
+			case "error":
+				msg := "queue error"
+				if ev.Error != nil && (ev.Error.Message != "" || ev.Error.Error != "") {
+					if ev.Error.Message != "" {
+						msg = ev.Error.Message
+					} else {
+						msg = ev.Error.Error
+					}
+				}
+				return nil, fmt.Errorf("%s", msg)
+			case "queue_position", "queue_verified":
+				// keep waiting
+			default:
+				// ignore
+			}
+		}
+	}
+	if ready == nil || strings.TrimSpace(ready.QueueToken) == "" {
+		return nil, fmt.Errorf("queue_ready missing queueToken")
+	}
+
+	questionWS, err := dialConversation(ctx, c.client, "qt="+url.QueryEscape(ready.QueueToken))
+	if err != nil {
+		return nil, fmt.Errorf("dial queued question websocket: %w", err)
+	}
+
+	// Adopt the new socket as this conversation's connection.
+	c.conn = questionWS.conn
+	c.events = questionWS.events
+	c.errs = questionWS.errs
+	c.done = questionWS.done
+	c.closeOnce = sync.Once{}
+	c.doneOnce = sync.Once{}
+	c.subscribed = false
+	c.lastSession = ""
+
+	chat := WSChatMessage{
+		Type:           "chat",
+		Message:        params.Message,
+		Lang:           params.Lang,
+		PopularScience: params.PopularScience,
+		QueueToken:     ready.QueueToken,
+		EnqueuedAt:     ready.EnqueuedAt,
+	}
+	if err := c.sendJSON(ctx, chat); err != nil {
+		return nil, fmt.Errorf("send queued chat: %w", err)
+	}
+	return c.awaitTurn(ctx, params)
 }
 
 func (c *Conversation) Close() error {
@@ -317,6 +443,12 @@ func decodeWSEvent(raw []byte) (WSEvent, error) {
 			return WSEvent{}, err
 		}
 		event.Thinking = &payload
+	case "thinking_start":
+		var payload WSTextFrame
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return WSEvent{}, err
+		}
+		event.Thinking = &payload
 	case "content":
 		var payload WSTextFrame
 		if err := json.Unmarshal(raw, &payload); err != nil {
@@ -335,6 +467,24 @@ func decodeWSEvent(raw []byte) (WSEvent, error) {
 			return WSEvent{}, err
 		}
 		event.ToolEnd = &payload
+	case "queue_ready":
+		var payload WSQueueReadyFrame
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return WSEvent{}, err
+		}
+		event.QueueReady = &payload
+	case "queue_position":
+		var payload WSQueuePositionFrame
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return WSEvent{}, err
+		}
+		event.QueuePos = &payload
+	case "error":
+		var payload WSErrorFrame
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return WSEvent{}, err
+		}
+		event.Error = &payload
 	case "done":
 		var payload WSDoneFrame
 		if err := json.Unmarshal(raw, &payload); err != nil {

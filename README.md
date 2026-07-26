@@ -24,12 +24,19 @@ It supports:
 From captured traffic:
 
 - WebSocket endpoint: `wss://sci-bot.ru/`
+- When the question worker is busy, the server emits `queue_redirect`; clients must:
+  1. connect to `wss://sci-bot.ru/?queue=1`
+  2. send `queue_join`
+  3. wait for `queue_ready` (`queueToken`)
+  4. reconnect to `wss://sci-bot.ru/?qt=<queueToken>`
+  5. resend `type=chat` including `queueToken`
 - Auth: cookie-based (`scibot_auth`) + browser-like `Origin`/`User-Agent`
 - Important server frames:
   - `session`, `question_handle`, `conversation_started`
+  - `queue_redirect`, `queue_position`, `queue_ready`, `queue_expired`
   - `thinking_*`, `tool_start`, `tool_end`
   - `content`, `content_hold`
-  - `done` (completion)
+  - `error`, `done` (completion)
 
 ## Build
 
@@ -93,7 +100,34 @@ Set credentials and runtime config using env vars:
   - Returns `/api/recent-answers` with paging args (`lang`, `offset`, `limit`).
 
 - `scibot_queue_count`
-  - Returns `/api/queue/count`.
+  - Returns `/api/queue/count` (`queue`, `busy`, `slots`).
+
+- `scibot_balance`
+  - Returns `/api/balance` token balance.
+
+- `scibot_get_settings` / `scibot_update_settings`
+  - Read/update account prefs (`minReferences`, `citeFormat`, `answerLanguage`, `maxSpeed`, etc).
+
+- `scibot_list_conversations` / `scibot_get_conversation`
+  - List saved multi-turn conversations and fetch message history by `_id`.
+
+- `scibot_question_status`
+  - Poll `/api/question-status?handle=...`.
+
+- `scibot_token_history`
+  - Returns `/api/token-history`.
+
+- `scibot_public_questions`
+  - Returns the public answering board.
+
+- `scibot_cancel_question` / `scibot_make_public` / `scibot_make_private`
+  - Manage question visibility / cancel generating questions.
+
+- `scibot_share_conversation` / `scibot_finalize_share`
+  - Share a conversation or probe share finalization for a handle.
+
+- `scibot_delete_question` / `scibot_delete_conversation`
+  - Delete saved questions/conversations.
 
 ## Cursor MCP Config (stdio)
 
@@ -126,5 +160,14 @@ Use `.cursor/mcp.json`:
 go fmt ./...
 go vet ./...
 go build ./...
+
+# unit tests
+go test ./...
+
+# live API validation (read-only)
+SCIBOT_USERNAME=... SCIBOT_PASSWORD=... go test ./internal/mcptools -run TestIntegrationReadOnlyAPIs -count=1 -v
+
+# live ask/websocket validation (uses tokens)
+SCIBOT_USERNAME=... SCIBOT_PASSWORD=... SCIBOT_LIVE_ASK=1 go test ./internal/mcptools -run 'TestIntegration(AskAsync|SyncAsk)' -count=1 -v -timeout 10m
 ```
 

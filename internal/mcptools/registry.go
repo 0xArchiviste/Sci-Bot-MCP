@@ -54,6 +54,43 @@ type listRecentInput struct {
 	Limit  int    `json:"limit,omitempty"`
 }
 
+type getConversationInput struct {
+	ID string `json:"id"`
+}
+
+type handleActionInput struct {
+	ID     string `json:"id,omitempty"`
+	Handle string `json:"handle,omitempty"`
+}
+
+type questionStatusInput struct {
+	Handle string `json:"handle"`
+}
+
+type updateSettingsInput struct {
+	MinReferences   *int    `json:"minReferences,omitempty"`
+	CiteFormat      *string `json:"citeFormat,omitempty"`
+	AnswerLanguage  *string `json:"answerLanguage,omitempty"`
+	LetterAnimation *bool   `json:"letterAnimation,omitempty"`
+	ShowReasoning   *bool   `json:"showReasoning,omitempty"`
+	AutoScroll      *bool   `json:"autoScroll,omitempty"`
+	MaxSpeed        *bool   `json:"maxSpeed,omitempty"`
+	PublicByDefault *bool   `json:"publicByDefault,omitempty"`
+	UILang          string  `json:"uiLang,omitempty"`
+}
+
+type getSettingsInput struct {
+	UILang string `json:"uiLang,omitempty"`
+}
+
+type idInput struct {
+	ID string `json:"id"`
+}
+
+type finalizeShareInput struct {
+	Handle string `json:"handle"`
+}
+
 type AsyncState struct {
 	Status    string             `json:"status"`
 	StartedAt time.Time          `json:"startedAt"`
@@ -125,9 +162,99 @@ func (r *Registry) Tools() []ToolSpec {
 		},
 		{
 			Name:        "scibot_queue_count",
-			Description: "Fetch current queue depth.",
+			Description: "Fetch current queue depth (queue/busy/slots).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			Handler:     r.handleQueueCount,
+		},
+		{
+			Name:        "scibot_balance",
+			Description: "Fetch current token balance.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			Handler:     r.handleBalance,
+		},
+		{
+			Name:        "scibot_get_settings",
+			Description: "Fetch user settings (minReferences, citeFormat, answerLanguage, maxSpeed, etc).",
+			InputSchema: schemaGetSettings(),
+			Handler:     r.handleGetSettings,
+		},
+		{
+			Name:        "scibot_update_settings",
+			Description: "Update user settings. Only provided fields are patched.",
+			InputSchema: schemaUpdateSettings(),
+			Handler:     r.handleUpdateSettings,
+		},
+		{
+			Name:        "scibot_list_conversations",
+			Description: "List saved multi-turn conversations from /api/conversations.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			Handler:     r.handleListConversations,
+		},
+		{
+			Name:        "scibot_get_conversation",
+			Description: "Fetch a conversation and its messages by conversation _id.",
+			InputSchema: schemaID("id", "Conversation _id from scibot_list_conversations"),
+			Handler:     r.handleGetConversation,
+		},
+		{
+			Name:        "scibot_question_status",
+			Description: "Check question status by private/public handle.",
+			InputSchema: schemaHandle(),
+			Handler:     r.handleQuestionStatus,
+		},
+		{
+			Name:        "scibot_token_history",
+			Description: "Fetch token deduction/top-up history.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			Handler:     r.handleTokenHistory,
+		},
+		{
+			Name:        "scibot_public_questions",
+			Description: "Fetch the public queue/answering board.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			Handler:     r.handlePublicQuestions,
+		},
+		{
+			Name:        "scibot_cancel_question",
+			Description: "Cancel a generating question by id/handle.",
+			InputSchema: schemaHandleAction(),
+			Handler:     r.handleCancelQuestion,
+		},
+		{
+			Name:        "scibot_make_public",
+			Description: "Make a question answer public/shareable.",
+			InputSchema: schemaHandleAction(),
+			Handler:     r.handleMakePublic,
+		},
+		{
+			Name:        "scibot_make_private",
+			Description: "Make a question answer private.",
+			InputSchema: schemaHandleAction(),
+			Handler:     r.handleMakePrivate,
+		},
+		{
+			Name:        "scibot_share_conversation",
+			Description: "Share a multi-turn conversation (make public).",
+			InputSchema: schemaID("id", "Conversation _id"),
+			Handler:     r.handleShareConversation,
+		},
+		{
+			Name:        "scibot_finalize_share",
+			Description: "Probe share finalization status for a handle.",
+			InputSchema: schemaHandle(),
+			Handler:     r.handleFinalizeShare,
+		},
+		{
+			Name:        "scibot_delete_question",
+			Description: "Delete a saved question by id.",
+			InputSchema: schemaID("id", "Question _id"),
+			Handler:     r.handleDeleteQuestion,
+		},
+		{
+			Name:        "scibot_delete_conversation",
+			Description: "Delete a saved conversation by id.",
+			InputSchema: schemaID("id", "Conversation _id"),
+			Handler:     r.handleDeleteConversation,
 		},
 	}
 }
@@ -306,6 +433,213 @@ func (r *Registry) handleQueueCount(ctx context.Context, _ json.RawMessage) (any
 	return r.client.QueueCount(ctx)
 }
 
+func (r *Registry) handleBalance(ctx context.Context, _ json.RawMessage) (any, error) {
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.Balance(ctx)
+}
+
+func (r *Registry) handleGetSettings(ctx context.Context, args json.RawMessage) (any, error) {
+	var in getSettingsInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.UserSettings(ctx, in.UILang)
+}
+
+func (r *Registry) handleUpdateSettings(ctx context.Context, args json.RawMessage) (any, error) {
+	var in updateSettingsInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	patch := map[string]any{}
+	if in.MinReferences != nil {
+		patch["minReferences"] = *in.MinReferences
+	}
+	if in.CiteFormat != nil {
+		patch["citeFormat"] = *in.CiteFormat
+	}
+	if in.AnswerLanguage != nil {
+		patch["answerLanguage"] = *in.AnswerLanguage
+	}
+	if in.LetterAnimation != nil {
+		patch["letterAnimation"] = *in.LetterAnimation
+	}
+	if in.ShowReasoning != nil {
+		patch["showReasoning"] = *in.ShowReasoning
+	}
+	if in.AutoScroll != nil {
+		patch["autoScroll"] = *in.AutoScroll
+	}
+	if in.MaxSpeed != nil {
+		patch["maxSpeed"] = *in.MaxSpeed
+	}
+	if in.PublicByDefault != nil {
+		patch["publicByDefault"] = *in.PublicByDefault
+	}
+	if len(patch) == 0 {
+		return nil, fmt.Errorf("provide at least one settings field to update")
+	}
+	if _, err := r.client.UpdateUserSettings(ctx, patch); err != nil {
+		return nil, err
+	}
+	return r.client.UserSettings(ctx, in.UILang)
+}
+
+func (r *Registry) handleListConversations(ctx context.Context, _ json.RawMessage) (any, error) {
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.Conversations(ctx)
+}
+
+func (r *Registry) handleGetConversation(ctx context.Context, args json.RawMessage) (any, error) {
+	var in getConversationInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.Conversation(ctx, in.ID)
+}
+
+func (r *Registry) handleQuestionStatus(ctx context.Context, args json.RawMessage) (any, error) {
+	var in questionStatusInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Handle) == "" {
+		return nil, fmt.Errorf("handle is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.QuestionStatus(ctx, in.Handle)
+}
+
+func (r *Registry) handleTokenHistory(ctx context.Context, _ json.RawMessage) (any, error) {
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.TokenHistory(ctx)
+}
+
+func (r *Registry) handlePublicQuestions(ctx context.Context, _ json.RawMessage) (any, error) {
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.PublicQuestions(ctx)
+}
+
+func (r *Registry) handleCancelQuestion(ctx context.Context, args json.RawMessage) (any, error) {
+	var in handleActionInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" && strings.TrimSpace(in.Handle) == "" {
+		return nil, fmt.Errorf("id or handle is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.CancelQuestion(ctx, in.ID, in.Handle)
+}
+
+func (r *Registry) handleMakePublic(ctx context.Context, args json.RawMessage) (any, error) {
+	var in handleActionInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" && strings.TrimSpace(in.Handle) == "" {
+		return nil, fmt.Errorf("id or handle is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.MakePublic(ctx, in.ID, in.Handle)
+}
+
+func (r *Registry) handleMakePrivate(ctx context.Context, args json.RawMessage) (any, error) {
+	var in handleActionInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" && strings.TrimSpace(in.Handle) == "" {
+		return nil, fmt.Errorf("id or handle is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.MakePrivate(ctx, in.ID, in.Handle)
+}
+
+func (r *Registry) handleShareConversation(ctx context.Context, args json.RawMessage) (any, error) {
+	var in idInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.ShareConversation(ctx, in.ID)
+}
+
+func (r *Registry) handleFinalizeShare(ctx context.Context, args json.RawMessage) (any, error) {
+	var in finalizeShareInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Handle) == "" {
+		return nil, fmt.Errorf("handle is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.FinalizeShare(ctx, in.Handle)
+}
+
+func (r *Registry) handleDeleteQuestion(ctx context.Context, args json.RawMessage) (any, error) {
+	var in idInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.DeleteQuestion(ctx, in.ID)
+}
+
+func (r *Registry) handleDeleteConversation(ctx context.Context, args json.RawMessage) (any, error) {
+	var in idInput
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ID) == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	if err := r.ensureLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	return r.client.DeleteConversation(ctx, in.ID)
+}
+
 func (r *Registry) ensureLoggedIn(ctx context.Context) error {
 	r.loginMu.Lock()
 	defer r.loginMu.Unlock()
@@ -435,5 +769,61 @@ func schemaListRecent() map[string]any {
 			"offset": map[string]any{"type": "integer"},
 			"limit":  map[string]any{"type": "integer"},
 		},
+	}
+}
+
+func schemaGetSettings() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"uiLang": map[string]any{"type": "string", "description": "UI language for localized defaults (default: en)"},
+		},
+	}
+}
+
+func schemaUpdateSettings() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"minReferences":   map[string]any{"type": "integer"},
+			"citeFormat":      map[string]any{"type": "string", "description": "topic|gost|mla|ama|cse|ieee|acs|gsa|aip|aps|cep"},
+			"answerLanguage":  map[string]any{"type": "string", "description": "auto|en|es|fr|de|..."},
+			"letterAnimation": map[string]any{"type": "boolean"},
+			"showReasoning":   map[string]any{"type": "boolean"},
+			"autoScroll":      map[string]any{"type": "boolean"},
+			"maxSpeed":        map[string]any{"type": "boolean"},
+			"publicByDefault": map[string]any{"type": "boolean"},
+			"uiLang":          map[string]any{"type": "string"},
+		},
+	}
+}
+
+func schemaHandle() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"handle": map[string]any{"type": "string"},
+		},
+		"required": []string{"handle"},
+	}
+}
+
+func schemaHandleAction() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"id":     map[string]any{"type": "string"},
+			"handle": map[string]any{"type": "string"},
+		},
+	}
+}
+
+func schemaID(name, description string) map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			name: map[string]any{"type": "string", "description": description},
+		},
+		"required": []string{name},
 	}
 }
