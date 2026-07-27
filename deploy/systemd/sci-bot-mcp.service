@@ -1,0 +1,33 @@
+[Unit]
+Description=Sci-Bot MCP (streamable HTTP for Mahad / MCP clients)
+Documentation=file:///home/sal/go/src/github.com/0xArchiviste/Sci-Bot-MCP/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sal
+Group=sal
+WorkingDirectory=/home/sal/go/src/github.com/0xArchiviste/Sci-Bot-MCP
+Environment=HOME=/home/sal
+Environment=PATH=/usr/local/go/bin:/home/sal/go/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/home/sal/.mahad/scibot.env
+ExecStart=/home/sal/go/src/github.com/0xArchiviste/Sci-Bot-MCP/bin/sci-bot-mcp \
+  serve \
+  --stdio=false \
+  --http 127.0.0.1:8765 \
+  --no-grpc
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=sci-bot-mcp
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+WantedBy=mahad.target

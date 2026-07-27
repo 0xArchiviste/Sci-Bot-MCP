@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 
 	"github.com/0xArchiviste/Sci-Bot-MCP/internal/mcptools"
@@ -18,15 +17,13 @@ func NewMCPServer(registry *mcptools.Registry) (*mcp.Server, error) {
 	}, nil)
 
 	for _, tool := range registry.Tools() {
-		schema, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			return nil, fmt.Errorf("marshal schema for %s: %w", tool.Name, err)
-		}
 		spec := tool
 		server.AddTool(&mcp.Tool{
 			Name:        spec.Name,
 			Description: spec.Description,
-			InputSchema: schema,
+			// Pass the object schema directly; marshaling to []byte makes the
+			// go-sdk treat InputSchema as a JSON string (base64) and panic.
+			InputSchema: spec.InputSchema,
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			payload, err := spec.Handler(ctx, req.Params.Arguments)
 			if err != nil {
