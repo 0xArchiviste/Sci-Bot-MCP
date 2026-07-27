@@ -263,7 +263,7 @@ go fmt ./...
 go vet ./...
 go build ./...
 
-# unit tests
+# unit tests (integration tests skip without credentials)
 go test ./...
 
 # live API validation (read-only)
@@ -272,4 +272,14 @@ SCIBOT_USERNAME=... SCIBOT_PASSWORD=... go test ./internal/mcptools -run TestInt
 # live ask/websocket validation (uses tokens)
 SCIBOT_USERNAME=... SCIBOT_PASSWORD=... SCIBOT_LIVE_ASK=1 go test ./internal/mcptools -run 'TestIntegration(AskAsync|SyncAsk)' -count=1 -v -timeout 10m
 ```
+
+### CI
+
+GitHub Actions runs on every push/PR:
+
+- `gofmt`, `go vet`, `go test ./...`, and `go build`
+- On pushes to `main`, live readonly integration tests also run **if** repository secrets `SCIBOT_USERNAME` and `SCIBOT_PASSWORD` are set
+- Live ask/websocket tests are manual only: Actions → CI → Run workflow → enable `live_ask`
+
+Optional repo variable: `SCIBOT_BASE_URL` (defaults to `https://sci-bot.ru`).
 

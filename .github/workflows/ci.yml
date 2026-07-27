@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live_ask:
+        description: Run live ask/websocket tests (uses sci-bot tokens)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Format check
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -count=1
+
+      - name: Build
+        run: go build -o bin/sci-bot-mcp ./cmd/sci-bot-mcp
+
+  live-readonly:
+    name: Live readonly
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Detect credentials
+        id: creds
+        env:
+          SCIBOT_USERNAME: ${{ secrets.SCIBOT_USERNAME }}
+          SCIBOT_PASSWORD: ${{ secrets.SCIBOT_PASSWORD }}
+        run: |
+          if [ -n "$SCIBOT_USERNAME" ] && [ -n "$SCIBOT_PASSWORD" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping live readonly tests — add SCIBOT_USERNAME and SCIBOT_PASSWORD repository secrets to enable."
+          fi
+
+      - name: Live API tests
+        if: steps.creds.outputs.present == 'true'
+        env:
+          SCIBOT_USERNAME: ${{ secrets.SCIBOT_USERNAME }}
+          SCIBOT_PASSWORD: ${{ secrets.SCIBOT_PASSWORD }}
+          SCIBOT_BASE_URL: ${{ vars.SCIBOT_BASE_URL }}
+        run: |
+          export SCIBOT_BASE_URL="${SCIBOT_BASE_URL:-https://sci-bot.ru}"
+          go test ./internal/mcptools -run TestIntegrationReadOnlyAPIs -count=1 -v -timeout 5m
+
+  live-ask:
+    name: Live ask
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.live_ask == true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Require credentials
+        env:
+          SCIBOT_USERNAME: ${{ secrets.SCIBOT_USERNAME }}
+          SCIBOT_PASSWORD: ${{ secrets.SCIBOT_PASSWORD }}
+        run: |
+          if [ -z "$SCIBOT_USERNAME" ] || [ -z "$SCIBOT_PASSWORD" ]; then
+            echo "SCIBOT_USERNAME and SCIBOT_PASSWORD secrets are required for live ask tests."
+            exit 1
+          fi
+
+      - name: Live ask/websocket tests
+        env:
+          SCIBOT_USERNAME: ${{ secrets.SCIBOT_USERNAME }}
+          SCIBOT_PASSWORD: ${{ secrets.SCIBOT_PASSWORD }}
+          SCIBOT_BASE_URL: ${{ vars.SCIBOT_BASE_URL }}
+          SCIBOT_LIVE_ASK: "1"
+        run: |
+          export SCIBOT_BASE_URL="${SCIBOT_BASE_URL:-https://sci-bot.ru}"
+          go test ./internal/mcptools -run 'TestIntegration(AskAsync|SyncAsk)' -count=1 -v -timeout 20m
